@@ -81,6 +81,15 @@ final class EditorModel: ObservableObject {
     // Misc
     @Published var labelToEdit: LabelRef?
     @Published var showBeatGrid = true
+    // Sheets and panels any menu can open
+    @Published var showImporter = false
+    @Published var showExport = false
+    @Published var effectToEdit: EffectSpec?
+    @Published var showSpectrum = false
+    @Published var showProject = false
+    @Published var showCommandPanel = false
+    /// Where the command panel points (canvas coordinates); nil = bottom centre.
+    @Published var commandPanelAnchor: CGPoint?
     @Published var noiseProfile: [Float]?
     @Published var errorMessage: String?
     @Published var busyMessage: String?

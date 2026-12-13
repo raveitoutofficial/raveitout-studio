@@ -634,17 +634,24 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         switch g.state {
         case .began:
             guard let lane = lane(at: p.y) else { return }
-            let t = model.snapped(model.time(for: p.x))
+            hideEditMenu()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            let raw = model.time(for: p.x)
+            // Pressing inside the current selection keeps it, so the menu acts on it.
+            if model.hasRange, raw >= model.selStart, raw <= model.selEnd, model.selectedTracks.contains(lane.track.id) {
+                drag = nil; return
+            }
+            let t = model.snapped(raw)
             drag = .select(anchor: t, lane: lane.index)
             model.selStart = t; model.selEnd = t
             model.selectedTracks = [lane.track.id]
-            hideEditMenu()
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         case .changed:
-            updateSelectionDrag(to: p)
+            if drag != nil { updateSelectionDrag(to: p) }
         case .ended:
             drag = nil
-            if model.hasRange { showEditMenu(at: p) }
+            hideEditMenu()
+            model.commandPanelAnchor = p
+            model.showCommandPanel = true
         default:
             drag = nil
         }

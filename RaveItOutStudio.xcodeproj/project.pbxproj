@@ -11,6 +11,7 @@
 		0474B6DE1454E8E4F57E28AD /* block.c in Sources */ = {isa = PBXBuildFile; fileRef = C6485B10014730B646E26C53 /* block.c */; };
 		06BB97C09108ECCC2E2A188D /* quantize.c in Sources */ = {isa = PBXBuildFile; fileRef = 94C1012C75F8528C80D5A401 /* quantize.c */; };
 		1550FC09D7B2804A6DE29742 /* synthesis.c in Sources */ = {isa = PBXBuildFile; fileRef = C23C9711CDF22D17380DB67A /* synthesis.c */; };
+		183A0F5C05167C6626575905 /* StudioMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B2F92784AF8D0A8E525719 /* StudioMenus.swift */; };
 		1B0A2D2FDD488072E0581BA8 /* DSP.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C48F81E7EF07ED8D56D598 /* DSP.swift */; };
 		239A69681414D21735D9A64B /* crctable.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 9665AA18D3C5663321C76B6D /* crctable.h */; };
 		2447D29E22A776AFBC9A437E /* quantize_pvt.c in Sources */ = {isa = PBXBuildFile; fileRef = 44F1303B95A1D76A40EA24DE /* quantize_pvt.c */; };
@@ -116,6 +117,7 @@
 		5090D141A61CB55A6DFF2C33 /* gain_analysis.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = gain_analysis.c; sourceTree = "<group>"; };
 		5B7118BFF2555556B0ADF798 /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
 		5EBD54DCB9591F272003833E /* psy.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = psy.c; sourceTree = "<group>"; };
+		60B2F92784AF8D0A8E525719 /* StudioMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioMenus.swift; sourceTree = "<group>"; };
 		63728383123C77BCF3C2D873 /* floor1.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = floor1.c; sourceTree = "<group>"; };
 		64DAF3E34B700142798413EE /* bitstream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = bitstream.c; sourceTree = "<group>"; };
 		68063ABF1C0011FE37759931 /* rio_codecs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = rio_codecs.c; sourceTree = "<group>"; };
@@ -257,6 +259,7 @@
 				864ACE9F90952A1AE3B035C2 /* EditorView.swift */,
 				9041935FA2FF8E0B772AA9D0 /* Ruler.swift */,
 				AF7FAF5CD5282480A87E2100 /* Sheets.swift */,
+				60B2F92784AF8D0A8E525719 /* StudioMenus.swift */,
 				2A91A97962FF4DFF5BB8287B /* Theme.swift */,
 				7F67ACC09B508851A31D2264 /* TimelineCanvas.swift */,
 			);
@@ -531,6 +534,7 @@
 				A12606BC150972527BC054EA /* Ruler.swift in Sources */,
 				662EE74FED4B6503104962D8 /* SelfTest.swift in Sources */,
 				63779A11A5E8BE7F24B602C7 /* Sheets.swift in Sources */,
+				183A0F5C05167C6626575905 /* StudioMenus.swift in Sources */,
 				40DC8E315C766D5BE1FDD903 /* Theme.swift in Sources */,
 				F82F0628B88D13D573F3CB3C /* TimelineCanvas.swift in Sources */,
 			);

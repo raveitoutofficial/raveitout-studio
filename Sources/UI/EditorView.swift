@@ -6,11 +6,6 @@ struct EditorView: View {
     @StateObject private var model: EditorModel
     @Environment(\.undoManager) private var undoManager
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var showImporter = false
-    @State private var showExport = false
-    @State private var effectToEdit: EffectSpec?
-    @State private var showSpectrum = false
-    @State private var showProject = false
     @State private var labelText = ""
 
     init(document: StudioDocument) {
@@ -20,6 +15,7 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            StudioMenuBar(model: model)
             TransportBar(model: model, clock: model.clock)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -32,12 +28,19 @@ struct EditorView: View {
                 Rectangle().fill(Color.black).frame(width: 1)
                 VStack(spacing: 0) {
                     RulerView(model: model).frame(height: 30)
-                    TimelineCanvas(model: model, document: document)
-                        .dropDestination(for: URL.self) { urls, _ in model.importFiles(urls); return true }
+                    GeometryReader { geo in
+                        TimelineCanvas(model: model, document: document)
+                            .dropDestination(for: URL.self) { urls, _ in model.importFiles(urls); return true }
+                            .popover(isPresented: $model.showCommandPanel,
+                                     attachmentAnchor: .rect(.rect(panelAnchor(in: geo.size))),
+                                     arrowEdge: nil) {
+                                CommandPanel(model: model)
+                            }
+                    }
                 }
             }
-            EditBar(model: model, showImporter: $showImporter, showExport: $showExport,
-                    effectToEdit: $effectToEdit, showSpectrum: $showSpectrum, showProject: $showProject)
+            EditBar(model: model, showImporter: $model.showImporter, showExport: $model.showExport,
+                    effectToEdit: $model.effectToEdit, showSpectrum: $model.showSpectrum, showProject: $model.showProject)
         }
         .background(RIO.ink)
         .preferredColorScheme(.dark)
@@ -47,8 +50,8 @@ struct EditorView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { RIOWordmark(size: 18) }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { showImporter = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
-                Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                Button { model.showImporter = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Button { model.showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .disabled(document.tracks.isEmpty)
             }
         }
@@ -71,13 +74,13 @@ struct EditorView: View {
             #endif
         }
         .onChange(of: undoManager) { _, um in model.undoManager = um }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio, .oggVorbis, .movie], allowsMultipleSelection: true) { r in
+        .fileImporter(isPresented: $model.showImporter, allowedContentTypes: [.audio, .oggVorbis, .movie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { model.importFiles(urls) }
         }
-        .sheet(isPresented: $showExport) { ExportSheet(model: model) }
-        .sheet(item: $effectToEdit) { spec in EffectSheet(model: model, spec: spec) }
-        .sheet(isPresented: $showSpectrum) { SpectrumSheet(model: model) }
-        .sheet(isPresented: $showProject) { ProjectSheet(model: model, document: document) }
+        .sheet(isPresented: $model.showExport) { ExportSheet(model: model) }
+        .sheet(item: $model.effectToEdit) { spec in EffectSheet(model: model, spec: spec) }
+        .sheet(isPresented: $model.showSpectrum) { SpectrumSheet(model: model) }
+        .sheet(isPresented: $model.showProject) { ProjectSheet(model: model, document: document) }
         .alert("Edit Label", isPresented: Binding(get: { model.labelToEdit != nil }, set: { if !$0 { model.labelToEdit = nil } })) {
             TextField("Label", text: $labelText)
             Button("Save") { if let r = model.labelToEdit { model.renameLabel(r, to: labelText) } }
@@ -94,6 +97,11 @@ struct EditorView: View {
         .overlay(alignment: .top) { Toast(model: model) }
         .overlay { if let busy = model.busyMessage { BusyOverlay(text: busy) } }
         .focusedSceneValue(\.editor, model)
+    }
+
+    private func panelAnchor(in size: CGSize) -> CGRect {
+        let p = model.commandPanelAnchor ?? CGPoint(x: size.width / 2, y: size.height - 4)
+        return CGRect(x: min(max(p.x, 0), size.width), y: min(max(p.y, 0), size.height), width: 1, height: 1)
     }
 }
 
@@ -595,6 +603,8 @@ struct EditBar: View {
                     Button { model.copy() } label: { Image(systemName: "doc.on.doc") }.disabled(!model.hasRange)
                     Button { model.paste() } label: { Image(systemName: "doc.on.clipboard") }.disabled(model.clipboard.isEmpty)
                     Button { model.deleteSelection() } label: { Image(systemName: "delete.left") }.disabled(!model.hasRange)
+                    Button { model.splitNew() } label: { Image(systemName: "square.split.1x2") }.disabled(!model.hasRange)
+                        .accessibilityLabel("Split New")
                     Button { model.trimToSelection() } label: { Image(systemName: "crop") }.disabled(!model.hasRange)
                     Button { model.silenceSelection() } label: { Image(systemName: "speaker.slash") }.disabled(!model.hasRange)
                     Button { model.addLabel() } label: { Image(systemName: "tag") }
@@ -624,36 +634,11 @@ struct EditBar: View {
     private var divider: some View { Rectangle().fill(RIO.hairline).frame(width: 1, height: 26) }
 
     private var menus: some View {
-        HStack(spacing: 8) {
-            Menu {
-                let groups = Dictionary(grouping: EffectCatalog.effects, by: \.group)
-                ForEach(groups.keys.sorted(), id: \.self) { g in
-                    Section(g) {
-                        ForEach(groups[g]!) { e in
-                            Button { open(e) } label: { Label(e.name, systemImage: e.symbol) }
-                        }
-                    }
-                }
-                Section("Noise profile") {
-                    Button { model.captureNoiseProfile() } label: { Label("Get Noise Profile", systemImage: "waveform.badge.magnifyingglass") }
-                }
-            } label: { pill("Effect", "wand.and.stars") }
-            Menu {
-                ForEach(EffectCatalog.generators) { e in Button { open(e) } label: { Label(e.name, systemImage: e.symbol) } }
-            } label: { pill("Generate", "waveform.path.badge.plus") }
-            Menu {
-                Button { showSpectrum = true } label: { Label("Plot Spectrum", systemImage: "chart.bar.xaxis") }
-                Button { model.findBeats() } label: { Label("Find Tempo (BPM)", systemImage: "metronome") }
-                Button { model.findClipping() } label: { Label("Find Clipping", systemImage: "exclamationmark.triangle") }
-                Button { measure() } label: { Label("Measure Loudness", systemImage: "gauge.with.dots.needle.33percent") }
-            } label: { pill("Analyze", "chart.xyaxis.line") }
-            Menu {
-                Toggle(isOn: $model.snapToBeats) { Label("Snap to Beat Grid", systemImage: "squareshape.split.3x3") }
-                Toggle(isOn: $model.showBeatGrid) { Label("Show Beat Grid", systemImage: "grid") }
-                Button { showProject = true } label: { Label("Project Settings…", systemImage: "gearshape") }
-                Button { model.selectAll() } label: { Label("Select All", systemImage: "checkmark.circle") }
-            } label: { pill("More", "ellipsis") }
-        }
+        Button {
+            model.commandPanelAnchor = nil
+            model.showCommandPanel = true
+        } label: { pill("All Commands", "square.grid.2x2.fill") }
+        .buttonStyle(.plain)
     }
 
     private func pill(_ t: String, _ s: String) -> some View {
