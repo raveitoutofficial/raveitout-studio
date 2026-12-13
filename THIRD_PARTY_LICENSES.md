@@ -17,3 +17,6 @@ are Rave It Out branding. They are not covered by the Unlicense.
 
 Rave It Out Studio is an independent app. It contains no Audacity code and is not affiliated with
 or endorsed by the Audacity project or Muse Group. "Audacity" is their trademark.
+
+The word "STUDIO" in the logo image is set in **Bebas Neue** (Dharma Type, SIL Open Font License 1.1),
+rendered into the image; the font file itself is not distributed.

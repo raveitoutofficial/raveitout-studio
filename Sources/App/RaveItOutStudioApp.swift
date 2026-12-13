@@ -62,7 +62,7 @@ struct LaunchHero: View {
         let buttonY = frame.minY + frame.height * (isCard ? 0.47 : 0.364)
         let buttonW: CGFloat = isCard ? 280 : frame.width - 40
         let logoW = min(frame.width * (isCard ? 0.74 : 0.78), 520)
-        let logoH = logoW * 490 / 1165
+        let logoH = logoW * 538 / 1213
         let logoY = buttonY - 25 - (isCard ? 34 : 20) - logoH / 2
         ZStack {
             if isCard {
