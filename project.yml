@@ -38,7 +38,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.raveitoutofficial.studio
         PRODUCT_NAME: Rave It Out Studio
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_OBJC_BRIDGING_HEADER: Sources/App/Bridging-Header.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Codecs"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

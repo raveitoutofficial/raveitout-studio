@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="160" align="right" alt="Rave It Out Studio icon">
+
 # Rave It Out Studio
 
 A native iPad audio editor for Rave It Out developers. It's Audacity-style, built for the Apple Pencil,
@@ -80,7 +82,7 @@ Space play/stop · R record · J/K start/end · ⌘X/C/V cut/copy/paste · ⌫ d
 
 ## Building
 
-Requires Xcode 16+ and iPadOS 18+.
+Requires Xcode 16+ and iPadOS or iOS 18+ (iPad first; iPhone also supported).
 
 ```bash
 brew install xcodegen

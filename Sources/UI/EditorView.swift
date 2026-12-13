@@ -5,6 +5,7 @@ struct EditorView: View {
     @ObservedObject var document: StudioDocument
     @StateObject private var model: EditorModel
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showImporter = false
     @State private var showExport = false
     @State private var effectToEdit: EffectSpec?
@@ -26,7 +27,7 @@ struct EditorView: View {
                         .frame(height: 30)
                     TrackHeaderColumn(model: model, document: document)
                 }
-                .frame(width: 210)
+                .frame(width: sizeClass == .compact ? 136 : 210)
                 .background(RIO.panel)
                 Rectangle().fill(Color.black).frame(width: 1)
                 VStack(spacing: 0) {
@@ -133,9 +134,11 @@ struct BusyOverlay: View {
 struct TransportBar: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var clock: TransportClock
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var compact: Bool { sizeClass == .compact }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: compact ? 6 : 10) {
             Group {
                 Button { model.skipToStart() } label: { Image(systemName: "backward.end.fill") }
                     .keyboardShortcut(.home, modifiers: [])
@@ -152,14 +155,17 @@ struct TransportBar: View {
                 .frame(width: 46, height: 46)
                 Button { model.skipToEnd() } label: { Image(systemName: "forward.end.fill") }
                     .keyboardShortcut(.end, modifiers: [])
-                Toggle(isOn: $model.loopPlayback) { Image(systemName: "repeat") }
-                    .toggleStyle(.button)
-                    .help("Loop the selection")
+                if !compact {
+                    Toggle(isOn: $model.loopPlayback) { Image(systemName: "repeat") }
+                        .toggleStyle(.button)
+                        .help("Loop the selection")
+                }
             }
             .buttonStyle(RIOButtonStyle())
 
             TimeDisplay(model: model, clock: clock)
 
+            if !compact {
             VStack(alignment: .leading, spacing: 2) {
                 Text("SPEED").font(.system(size: 9, weight: .heavy)).tracking(1.5).foregroundStyle(RIO.blush.opacity(0.7))
                 HStack(spacing: 6) {
@@ -172,8 +178,9 @@ struct TransportBar: View {
             }
             Spacer(minLength: 8)
             LevelMeter(clock: clock).frame(width: 160, height: 26)
+            }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, compact ? 8 : 14)
         .padding(.vertical, 8)
         .background(LinearGradient(colors: [RIO.panelRaised, RIO.panel], startPoint: .top, endPoint: .bottom))
         .overlay(alignment: .bottom) { Rectangle().fill(RIO.barGradient).frame(height: 2).opacity(0.85) }
@@ -183,11 +190,13 @@ struct TransportBar: View {
 struct TimeDisplay: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var clock: TransportClock
+    @Environment(\.horizontalSizeClass) private var sizeClass
     var body: some View {
         let t = model.isRecording ? model.selStart + clock.recordedSeconds : (model.isPlaying ? clock.position : model.selStart)
         VStack(alignment: .leading, spacing: 0) {
             Text(TimeFormat.clock(t))
-                .font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit().italic())
+                .font(.system(size: sizeClass == .compact ? 22 : 30, weight: .heavy, design: .rounded).monospacedDigit().italic())
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(RIO.logoGradient)
                 .shadow(color: RIO.pink.opacity(0.45), radius: 8)
             HStack(spacing: 8) {
