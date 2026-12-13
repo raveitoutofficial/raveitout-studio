@@ -21,11 +21,18 @@ struct RaveItOutStudioApp: App {
             }
             .ignoresSafeArea()
         } overlayAccessoryView: { geo in
-            Image("Season2Banner")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 620)
-                .position(x: geo.titleViewFrame.midX, y: geo.titleViewFrame.minY + 10)
+            GeometryReader { screen in
+                // Never wider than the screen: 620 pt on iPad, ~92% of the width on iPhone.
+                let compact = screen.size.width < 600
+                let w = compact ? screen.size.width * 0.78 : 620
+                // The banner image is 4:3 with the logo in its middle band (~12% above centre to ~25% below).
+                Image("Season2Banner")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: w)
+                    .position(x: screen.size.width / 2,
+                              y: compact ? geo.titleViewFrame.minY - 4 : geo.titleViewFrame.minY + 10)
+            }
                 .allowsHitTesting(false)
         }
     }

@@ -27,7 +27,7 @@ struct EditorView: View {
                         .frame(height: 30)
                     TrackHeaderColumn(model: model, document: document)
                 }
-                .frame(width: sizeClass == .compact ? 136 : 210)
+                .frame(width: sizeClass == .compact ? 58 : 210)
                 .background(RIO.panel)
                 Rectangle().fill(Color.black).frame(width: 1)
                 VStack(spacing: 0) {
@@ -153,8 +153,10 @@ struct TransportBar: View {
                 }
                 .buttonStyle(RIOButtonStyle(prominent: true, tint: .red))
                 .frame(width: 46, height: 46)
-                Button { model.skipToEnd() } label: { Image(systemName: "forward.end.fill") }
-                    .keyboardShortcut(.end, modifiers: [])
+                if !compact {
+                    Button { model.skipToEnd() } label: { Image(systemName: "forward.end.fill") }
+                        .keyboardShortcut(.end, modifiers: [])
+                }
                 if !compact {
                     Toggle(isOn: $model.loopPlayback) { Image(systemName: "repeat") }
                         .toggleStyle(.button)
@@ -202,9 +204,13 @@ struct TimeDisplay: View {
             HStack(spacing: 8) {
                 Text(model.isRecording ? "● REC" : (model.isPlaying ? "PLAYING" : "STOPPED"))
                     .foregroundStyle(model.isRecording ? .red : RIO.blush.opacity(0.75))
-                Text("\(Int(model.document.sampleRate)) Hz")
-                Text(String(format: "%.2f BPM", model.document.bpm))
+                if sizeClass != .compact {
+                    Text("\(Int(model.document.sampleRate)) Hz")
+                    Text(String(format: "%.2f BPM", model.document.bpm))
+                }
             }
+            .lineLimit(1)
+            .fixedSize()
             .font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(RIO.blush.opacity(0.6))
         }
         .padding(.horizontal, 14).padding(.vertical, 4)
@@ -240,7 +246,33 @@ struct LevelMeter: View {
 
 struct ToolPicker: View {
     @ObservedObject var model: EditorModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
     var body: some View {
+        if sizeClass == .compact { compactBody } else { fullBody }
+    }
+    /// Narrow screens: one icon menu with both pickers (the Pencil picker only on iPad).
+    private var compactBody: some View {
+        Menu {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Picker("Apple Pencil", selection: $model.pencilMode) {
+                    ForEach(PencilMode.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+                }
+            }
+            Picker("Finger", selection: $model.fingerMode) {
+                ForEach(FingerMode.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+            }
+        } label: {
+            Image(systemName: model.fingerMode == .select ? "hand.point.up.left.fill" : "arrow.left.and.right")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(RIO.pink)
+                .frame(width: 58, height: 30)
+                .contentShape(Rectangle())
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RIO.panel)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.black).frame(height: 1) }
+    }
+    private var fullBody: some View {
         HStack(spacing: 4) {
             Menu {
                 Picker("Apple Pencil", selection: $model.pencilMode) {
@@ -267,9 +299,17 @@ struct ToolPicker: View {
     }
 }
 
+struct AdaptiveLabelStyle: LabelStyle {
+    var compact: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if compact { configuration.icon.font(.title3) } else { Label(configuration) }
+    }
+}
+
 struct TrackHeaderColumn: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var document: StudioDocument
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var dragStartY: CGFloat?
     var body: some View {
         GeometryReader { _ in
@@ -284,6 +324,7 @@ struct TrackHeaderColumn: View {
                     Button { model.addLabelTrack() } label: { Label("Label Track", systemImage: "tag") }
                 } label: {
                     Label("Add Track", systemImage: "plus.circle.fill")
+                        .labelStyle(AdaptiveLabelStyle(compact: sizeClass == .compact))
                         .font(.callout.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -309,6 +350,8 @@ struct TrackHeaderColumn: View {
 struct TrackHeader: View {
     @ObservedObject var model: EditorModel
     var track: Track
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var showMixer = false
     @State private var renaming = false
     @State private var newName = ""
     @State private var resizeStart: CGFloat?
@@ -317,6 +360,73 @@ struct TrackHeader: View {
     var color: Color { Color(uiColor: RIO.trackColors[track.colorIndex % RIO.trackColors.count]) }
 
     var body: some View {
+        Group {
+            if sizeClass == .compact { compactContent } else { fullContent }
+        }
+        .background(selected ? RIO.laneSelected : RIO.panel)
+        .overlay(alignment: .leading) { if selected { Rectangle().fill(RIO.barGradient).frame(width: 3) } }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.black).frame(height: 1)
+                .frame(maxWidth: .infinity, minHeight: 10, alignment: .bottom)
+                .contentShape(Rectangle())
+                .gesture(DragGesture().onChanged { v in
+                    if resizeStart == nil { resizeStart = track.height }
+                    model.updateTrackLive(track.id) { $0.height = max(56, min(600, (resizeStart ?? 160) + v.translation.height)) }
+                }.onEnded { _ in resizeStart = nil; model.commitLive("Resize Track") })
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.toggleTrackSelection(track.id) }
+        .alert("Rename Track", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Rename") { model.updateTrack(track.id, name: "Rename Track") { $0.name = newName } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showMixer) { mixerSheet }
+    }
+
+    /// iPhone: a slim strip — colour, menu, M and S. Volume and pan live in a sheet.
+    private var compactContent: some View {
+        VStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 26, height: 4)
+            trackMenu
+            if track.kind == .audio && track.height >= 100 {
+                toggle("M", on: track.isMuted, tint: RIO.crimson) { model.updateTrack(track.id, name: "Mute") { $0.isMuted.toggle() } }
+                toggle("S", on: track.isSolo, tint: RIO.violet) { model.updateTrack(track.id, name: "Solo") { $0.isSolo.toggle() } }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var mixerSheet: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 22)
+                Text(track.name).font(.headline).lineLimit(1)
+                Spacer()
+                Text(String(format: "%+.1f dB", track.gainDB)).font(.subheadline.monospacedDigit()).foregroundStyle(RIO.silver)
+            }
+            HStack(spacing: 10) {
+                toggle("M", on: track.isMuted, tint: RIO.crimson) { model.updateTrack(track.id, name: "Mute") { $0.isMuted.toggle() } }
+                toggle("S", on: track.isSolo, tint: RIO.violet) { model.updateTrack(track.id, name: "Solo") { $0.isSolo.toggle() } }
+                Text(track.channelCount == 2 ? "Stereo" : "Mono").font(.caption.weight(.semibold)).foregroundStyle(RIO.blush.opacity(0.7))
+            }
+            LabeledSlider(symbol: "speaker.wave.2.fill", value: Binding(get: { Double(track.gainDB) }, set: { v in
+                model.updateTrackLive(track.id) { $0.gainDB = Float(v) }
+            }), range: -36...12, onCommit: { model.commitLive("Gain") })
+            LabeledSlider(symbol: "l.joystick.tilt.left", value: Binding(get: { Double(track.pan) }, set: { v in
+                model.updateTrackLive(track.id) { $0.pan = Float(abs(v) < 0.04 ? 0 : v) }
+            }), range: -1...1, onCommit: { model.commitLive("Pan") })
+        }
+        .padding(22)
+        .presentationDetents([.height(220)])
+        .presentationBackground(RIO.panel)
+        .preferredColorScheme(.dark)
+        .tint(RIO.pink)
+    }
+
+    private var fullContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
@@ -345,29 +455,14 @@ struct TrackHeader: View {
         }
         .padding(.horizontal, 10).padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? RIO.laneSelected : RIO.panel)
-        .overlay(alignment: .leading) { if selected { Rectangle().fill(RIO.barGradient).frame(width: 3) } }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.black).frame(height: 1)
-                .frame(maxWidth: .infinity, minHeight: 10, alignment: .bottom)
-                .contentShape(Rectangle())
-                .gesture(DragGesture().onChanged { v in
-                    if resizeStart == nil { resizeStart = track.height }
-                    model.updateTrackLive(track.id) { $0.height = max(56, min(600, (resizeStart ?? 160) + v.translation.height)) }
-                }.onEnded { _ in resizeStart = nil; model.commitLive("Resize Track") })
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { model.toggleTrackSelection(track.id) }
-        .alert("Rename Track", isPresented: $renaming) {
-            TextField("Name", text: $newName)
-            Button("Rename") { model.updateTrack(track.id, name: "Rename Track") { $0.name = newName } }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     private var trackMenu: some View {
         Menu {
             Button { newName = track.name; renaming = true } label: { Label("Rename…", systemImage: "pencil") }
+            if track.kind == .audio && sizeClass == .compact {
+                Button { showMixer = true } label: { Label("Volume & Pan…", systemImage: "slider.horizontal.3") }
+            }
             Menu {
                 ForEach(0..<RIO.trackColors.count, id: \.self) { i in
                     Button { model.updateTrack(track.id, name: "Track Color") { $0.colorIndex = i } } label: {
@@ -428,10 +523,14 @@ struct EditBar: View {
     @Binding var effectToEdit: EffectSpec?
     @Binding var showSpectrum: Bool
     @Binding var showProject: Bool
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         VStack(spacing: 6) {
             OverviewBar(model: model, document: model.document).padding(.horizontal, 14).padding(.top, 6)
+            if sizeClass == .compact {
+                SelectionReadout(model: model).frame(maxWidth: .infinity).padding(.horizontal, 12)
+            }
             HStack(spacing: 8) {
               ScrollView(.horizontal, showsIndicators: false) {
                HStack(spacing: 8) {
@@ -461,7 +560,7 @@ struct EditBar: View {
                }
                .padding(.vertical, 2)
               }
-              SelectionReadout(model: model).fixedSize()
+              if sizeClass != .compact { SelectionReadout(model: model).fixedSize() }
             }
             .buttonStyle(RIOButtonStyle())
             .padding(.horizontal, 12)
