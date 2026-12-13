@@ -1,0 +1,11 @@
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+# Never commit songs or other test media.
+*.ogg
+*.mp3
+*.wav
+*.flac
+*.m4a

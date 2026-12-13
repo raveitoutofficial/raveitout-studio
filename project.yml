@@ -1,0 +1,48 @@
+name: RaveItOutStudio
+options:
+  bundleIdPrefix: io.github.raveitoutofficial
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+targets:
+  RIOCodecs:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Codecs
+      - path: ThirdParty/ogg/src
+      - path: ThirdParty/vorbis/lib
+        excludes: ["books/**", "modes/**", "*.h"]
+      - path: ThirdParty/lame/libmp3lame
+        excludes: ["*.h"]
+    settings:
+      base:
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/ThirdParty/ogg/include $(SRCROOT)/ThirdParty/vorbis/include $(SRCROOT)/ThirdParty/vorbis/lib $(SRCROOT)/ThirdParty/lame/include $(SRCROOT)/ThirdParty/lame/libmp3lame"
+        GCC_PREPROCESSOR_DEFINITIONS: "HAVE_CONFIG_H=1 $(inherited)"
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        CLANG_WARN_DOCUMENTATION_COMMENTS: NO
+        OTHER_CFLAGS: "-Wno-shorten-64-to-32 -Wno-everything"
+  RaveItOutStudio:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    dependencies:
+      - target: RIOCodecs
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.raveitoutofficial.studio
+        PRODUCT_NAME: Rave It Out Studio
+        TARGETED_DEVICE_FAMILY: "2"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/App/Bridging-Header.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Codecs"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: Resources/Info.plist
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
