@@ -114,18 +114,69 @@ struct Toast: View {
     }
 }
 
+/// Shown while importing, applying effects and exporting: the logo over a live, dancing waveform.
 struct BusyOverlay: View {
     var text: String
+    @State private var appeared = false
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
-            VStack(spacing: 14) {
-                ProgressView().controlSize(.large).tint(RIO.pink)
-                Text(text).font(.headline).foregroundStyle(RIO.silver)
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            RIO.ink.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 22) {
+                Image("RIOStudioLogo")
+                    .resizable().scaledToFit()
+                    .frame(width: 230)
+                    .shadow(color: RIO.pink.opacity(0.5), radius: 18)
+                LoadingWave()
+                    .frame(width: 240, height: 56)
+                Text(text)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(RIO.silver)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 280)
+                    .contentTransition(.opacity)
             }
-            .padding(28)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RIO.panelRaised))
+            .padding(.horizontal, 34).padding(.vertical, 30)
+            .background(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(RIO.panelRaised.opacity(0.92))
+                    .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [RIO.pink.opacity(0.7), RIO.violet.opacity(0.3)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            )
+            .shadow(color: RIO.pink.opacity(0.25), radius: 40)
+            .scaleEffect(appeared ? 1 : 0.92)
+            .opacity(appeared ? 1 : 0)
         }
+        .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { appeared = true } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Mirrored gradient bars that ripple like a playing waveform.
+struct LoadingWave: View {
+    var body: some View {
+        TimelineView(.animation) { tl in
+            Canvas { ctx, size in
+                let t = tl.date.timeIntervalSinceReferenceDate
+                let bars = 26
+                let gap = size.width / CGFloat(bars)
+                let bw = gap * 0.55
+                for i in 0..<bars {
+                    let p = Double(i) / Double(bars - 1)
+                    let env = sin(p * .pi)
+                    let v = 0.18 + 0.82 * env * (0.55 + 0.45 * sin(t * 5.2 - p * 9) * cos(t * 2.1 + p * 4))
+                    let h = max(4, size.height * CGFloat(abs(v)))
+                    let rect = CGRect(x: CGFloat(i) * gap + (gap - bw) / 2, y: (size.height - h) / 2, width: bw, height: h)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: bw / 2),
+                             with: .linearGradient(Gradient(colors: [RIO.pinkSoft, RIO.pink, RIO.violet]),
+                                                   startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+                }
+            }
+        }
+        .shadow(color: RIO.pink.opacity(0.6), radius: 10)
     }
 }
 

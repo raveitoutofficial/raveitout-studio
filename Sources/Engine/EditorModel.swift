@@ -274,7 +274,9 @@ final class EditorModel: ObservableObject {
     // MARK: Import
 
     func importFiles(_ urls: [URL]) {
-        busyMessage = "Importing…"
+        busyMessage = urls.count == 1
+            ? "Loading \(urls[0].deletingPathExtension().lastPathComponent)…"
+            : "Loading \(urls.count) files…"
         let rate = self.rate
         let isEmpty = document.tracks.isEmpty
         Task.detached(priority: .userInitiated) {

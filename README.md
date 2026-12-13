@@ -1,5 +1,7 @@
 <img src="docs/icon.png" width="160" align="right" alt="Rave It Out Studio icon">
 
+<img src="docs/logo.png" width="420" alt="Rave It Out Studio">
+
 # Rave It Out Studio
 
 A native iPad audio editor for Rave It Out developers. It's Audacity-style, built for the Apple Pencil,

@@ -60,16 +60,12 @@ extension UIColor {
 struct RIOWordmark: View {
     var size: CGFloat = 22
     var body: some View {
-        HStack(spacing: 6) {
-            Text("RAVE IT OUT")
-                .font(.system(size: size, weight: .black, design: .default).italic())
-                .foregroundStyle(RIO.logoGradient)
-                .shadow(color: RIO.pink.opacity(0.5), radius: 6)
-            Text("STUDIO")
-                .font(.system(size: size * 0.55, weight: .heavy).italic())
-                .tracking(size * 0.18)
-                .foregroundStyle(RIO.silver)
-        }
+        Image("RIOStudioLogo")
+            .resizable()
+            .scaledToFit()
+            .frame(height: size * 2.3)
+            .shadow(color: RIO.pink.opacity(0.4), radius: 6)
+            .accessibilityLabel("Rave It Out Studio")
     }
 }
 
