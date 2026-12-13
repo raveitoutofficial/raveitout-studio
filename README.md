@@ -13,11 +13,20 @@ and themed in the Rave It Out Season 2 colours.
 
 - **Apple Pencil scrubbing.** Drag the Pencil across the waveform and the audio follows like a record
   under your hand: forwards, backwards, at any speed. Press harder for louder scrub. On iPads with
-  Pencil hover, a time cursor follows the tip. Double-tap or squeeze the Pencil to play or pause.
+  Pencil hover, a time cursor follows the tip.
 - **Pencil modes:** Scrub (default), Select, or Draw (zoom in until you see samples, then redraw the waveform).
-- **Fingers:** drag to select (across tracks too), tap to place the cursor, double-tap to select a clip,
-  pinch to zoom, two fingers to scroll, long-press for the edit menu. Time Shift mode moves whole tracks.
-- **Ruler:** tap to play from that point (Quick-Play); drag to scrub with a finger.
+- **Pencil double-tap / squeeze** follows your system Pencil setting: play/pause, switch to the previous
+  Pencil mode, or (Pencil Pro squeeze) a tool palette right where the Pencil is hovering.
+- **Fingers move the view, the Pencil works the audio.** One finger scrolls in any direction with native
+  momentum and bounce, through time and down through all tracks. Pinch **sideways** to zoom the waveform in time;
+  pinch **up and down** to make tracks taller or shorter.
+- **Selecting with fingers works like text:** touch and hold, then drag to select (across tracks too). Drag the
+  pink handles to adjust it. Lift your finger and the edit menu appears (Cut, Copy, Paste, Delete, Play,
+  Trim, Silence, Split New, Duplicate, Label, Zoom to Selection). Tap inside a selection to bring the menu back.
+- **Taps:** tap to place the cursor, double-tap to select a whole clip, **two-finger tap to undo, three-finger tap to redo**.
+- **Trackpad and mouse:** scroll and pinch on the trackpad; click and drag to select.
+- **Haptics** when you grab handles, snap to beats, undo, and finish a zoom.
+- **Ruler:** tap to play from that point (Quick-Play); drag to scrub with a finger. Time Shift mode drags whole tracks.
 - **Multitrack:** mute, solo, gain, pan, colours, resize, reorder, duplicate, split stereo, mix down to mono,
   label tracks.
 - **Undo and redo** for everything, plus ⌘Z / ⇧⌘Z on a keyboard.

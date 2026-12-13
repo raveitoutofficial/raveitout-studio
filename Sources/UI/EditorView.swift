@@ -261,6 +261,7 @@ struct ToolPicker: View {
 struct TrackHeaderColumn: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var document: StudioDocument
+    @State private var dragStartY: CGFloat?
     var body: some View {
         GeometryReader { _ in
             VStack(spacing: 0) {
@@ -283,10 +284,16 @@ struct TrackHeaderColumn: View {
         }
         .clipped()
         .contentShape(Rectangle())
-        .gesture(DragGesture().onChanged { v in
-            let total = document.tracks.reduce(0) { $0 + $1.height }
-            model.scrollY = min(max(0, total - 200), max(0, model.scrollY - v.velocity.height / 60))
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 8)
+            .onChanged { v in
+                if dragStartY == nil { dragStartY = model.scrollY }
+                let total = document.tracks.reduce(0) { $0 + $1.height }
+                model.scrollY = min(max(0, total - 120), max(0, (dragStartY ?? 0) - v.translation.height))
+            }
+            .onEnded { v in
+                dragStartY = nil
+                model.flingY = v.predictedEndTranslation.height - v.translation.height
+            })
     }
 }
 

@@ -63,7 +63,7 @@ struct TimelineCanvas: UIViewRepresentable {
     }
 }
 
-final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteractionDelegate, UIContextMenuInteractionDelegate {
+final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteractionDelegate, UIScrollViewDelegate, UIEditMenuInteractionDelegate {
     unowned let model: EditorModel
     private let cache = PeakCache()
     private let playhead = CAShapeLayer()
@@ -72,6 +72,10 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
     private let scrubGlow = CAShapeLayer()
     private var bag: Set<AnyCancellable> = []
     private var pencilForce: CGFloat = 1
+    /// Transparent scroll view on top: gives native momentum, bounce, indicators, trackpad scrolling.
+    let scroller = UIScrollView()
+    private var syncingScroll = false
+    private var editMenu: UIEditMenuInteraction!
 
     init(model: EditorModel) {
         self.model = model
@@ -104,18 +108,39 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         hoverLabel.isHidden = true
         layer.addSublayer(hoverLabel)
 
+        scroller.backgroundColor = .clear
+        scroller.delegate = self
+        scroller.alwaysBounceVertical = true
+        scroller.alwaysBounceHorizontal = true
+        scroller.indicatorStyle = .white
+        scroller.contentInsetAdjustmentBehavior = .never
+        scroller.decelerationRate = .normal
+        scroller.delaysContentTouches = false
+        // Fingers and trackpads scroll; the Pencil never does — it scrubs, selects or draws.
+        scroller.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber,
+                                                          UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+        addSubview(scroller)
+
         setupGestures()
         let pencilInteraction = UIPencilInteraction()
         pencilInteraction.delegate = self
         addInteraction(pencilInteraction)
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        editMenu = UIEditMenuInteraction(delegate: self)
+        scroller.addInteraction(editMenu)
 
+        model.$flingY.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] v in
+            guard let self else { return }
+            let maxY = max(0, self.scroller.contentSize.height - self.scroller.bounds.height)
+            let target = min(maxY, max(0, self.scroller.contentOffset.y - v))
+            self.scroller.setContentOffset(CGPoint(x: self.scroller.contentOffset.x, y: target), animated: true)
+            self.model.flingY = nil
+        }.store(in: &bag)
         model.clock.$position.receive(on: RunLoop.main).sink { [weak self] _ in self?.updatePlayhead() }.store(in: &bag)
         model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.setNeedsDisplay(); self?.updatePlayhead() }
+            DispatchQueue.main.async { self?.setNeedsDisplay(); self?.updatePlayhead(); self?.syncScrollView() }
         }.store(in: &bag)
         model.document.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.setNeedsDisplay() }
+            DispatchQueue.main.async { self?.setNeedsDisplay(); self?.syncScrollView() }
         }.store(in: &bag)
     }
 
@@ -123,6 +148,8 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        scroller.frame = bounds
+        syncScrollView()
         if model.viewWidth != bounds.width { model.viewWidth = bounds.width }
         setNeedsDisplay()
         updatePlayhead()
@@ -174,10 +201,6 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
                 ctx.fill(sr)
                 ctx.setFillColor(RIO.UI.pink.withAlphaComponent(0.08).cgColor)
                 ctx.fill(sr)
-                ctx.setStrokeColor(RIO.UI.pink.withAlphaComponent(0.9).cgColor)
-                ctx.setLineWidth(1)
-                ctx.stroke(CGRect(x: x0, y: lane.y + 1, width: 0, height: lane.h - 2))
-                ctx.stroke(CGRect(x: x1, y: lane.y + 1, width: 0, height: lane.h - 2))
             }
             ctx.setFillColor(UIColor.black.cgColor)
             ctx.fill(CGRect(x: 0, y: lane.y + lane.h - 1, width: bounds.width, height: 1))
@@ -192,7 +215,27 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
             }
             ctx.strokePath()
         }
+        drawSelectionHandles(ctx)
         if model.document.tracks.isEmpty { drawEmptyState(ctx) }
+    }
+
+    /// Text-selection-style grab handles on the selection edges.
+    private func drawSelectionHandles(_ ctx: CGContext) {
+        guard model.hasRange else { return }
+        let sel = lanes.filter { model.selectedTracks.contains($0.track.id) }
+        guard let top = sel.first, let bottom = sel.last else { return }
+        let x0 = model.x(for: model.selStart), x1 = model.x(for: model.selEnd)
+        ctx.saveGState()
+        ctx.setShadow(offset: .zero, blur: 6, color: RIO.UI.pink.withAlphaComponent(0.8).cgColor)
+        ctx.setFillColor(RIO.UI.pink.cgColor)
+        ctx.fill(CGRect(x: x0 - 1, y: top.y, width: 2, height: bottom.y + bottom.h - top.y))
+        ctx.fill(CGRect(x: x1 - 1, y: top.y, width: 2, height: bottom.y + bottom.h - top.y))
+        ctx.fillEllipse(in: CGRect(x: x0 - 7, y: top.y + 1, width: 14, height: 14))
+        ctx.fillEllipse(in: CGRect(x: x1 - 7, y: bottom.y + bottom.h - 15, width: 14, height: 14))
+        ctx.restoreGState()
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: x0 - 3, y: top.y + 5, width: 6, height: 6))
+        ctx.fillEllipse(in: CGRect(x: x1 - 3, y: bottom.y + bottom.h - 11, width: 6, height: 6))
     }
 
     private func drawEmptyState(_ ctx: CGContext) {
@@ -308,8 +351,16 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
                 x += 1
             }
             guard !tops.isEmpty else { continue }
-            outer.addLines(between: tops); outer.addLines(between: bots.reversed()); outer.closeSubpath()
-            inner.addLines(between: rTop); inner.addLines(between: rBot.reversed()); inner.closeSubpath()
+            // One continuous outline: along the peaks left→right, back along the troughs right→left.
+            // (addLines(between:) would start a new sub-path and break the fill.)
+            func ring(_ path: CGMutablePath, _ upper: [CGPoint], _ lower: [CGPoint]) {
+                path.move(to: upper[0])
+                for p in upper.dropFirst() { path.addLine(to: p) }
+                for p in lower.reversed() { path.addLine(to: p) }
+                path.closeSubpath()
+            }
+            ring(outer, tops, bots)
+            ring(inner, rTop, rBot)
 
             // Peak envelope: Season 2 gradient (track colour → violet).
             ctx.saveGState()
@@ -393,50 +444,134 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         CATransaction.commit()
     }
 
+    // MARK: Scrolling (native UIScrollView physics)
+
+    private var contentWidth: CGFloat {
+        let visible = Double(bounds.width) / model.pxPerSec
+        return CGFloat((max(model.projectDuration, visible) + visible * 0.5) * model.pxPerSec)
+    }
+
+    /// Pushes the model's viewport (zoom buttons, auto-scroll, overview bar…) into the scroll view.
+    func syncScrollView() {
+        guard bounds.width > 0 else { return }
+        syncingScroll = true
+        defer { syncingScroll = false }
+        let size = CGSize(width: max(bounds.width, contentWidth), height: max(bounds.height, contentHeight + 60))
+        if scroller.contentSize != size { scroller.contentSize = size }
+        let target = CGPoint(x: CGFloat(model.scrollX * model.pxPerSec), y: model.scrollY)
+        if !scroller.isDragging && !scroller.isDecelerating && !isPinching,
+           abs(scroller.contentOffset.x - target.x) > 0.5 || abs(scroller.contentOffset.y - target.y) > 0.5 {
+            scroller.contentOffset = target
+        }
+    }
+
+    func scrollViewDidScroll(_ sv: UIScrollView) {
+        guard !syncingScroll else { return }
+        // Allow the rubber-band overscroll to show, but keep the model's viewport non-negative.
+        model.scrollX = max(0, Double(sv.contentOffset.x) / model.pxPerSec)
+        model.scrollY = max(0, sv.contentOffset.y)
+        setNeedsDisplay()
+        updatePlayhead()
+    }
+
+    func scrollViewWillBeginDragging(_ sv: UIScrollView) { hideEditMenu() }
+
     // MARK: Gestures
 
     private enum DragKind { case select(anchor: Double, lane: Int), adjust(fixed: Double, lane: Int), shift(id: UUID, start: Double, original: Double), scrub, draw(UUID, Int) }
     private var drag: DragKind?
     private var lastDraw: (Double, Float)?
+    private var isPinching = false
+    private var pinchAxisVertical = false
+    private var pinchStartHeights: [UUID: CGFloat] = [:]
+    private var handlePan: UIPanGestureRecognizer!
+    private var longPress: UILongPressGestureRecognizer!
+    private let haptic = UISelectionFeedbackGenerator()
 
     private func setupGestures() {
-        let finger = UIPanGestureRecognizer(target: self, action: #selector(fingerPan(_:)))
-        finger.maximumNumberOfTouches = 1
-        finger.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber, UITouch.TouchType.indirectPointer.rawValue as NSNumber]
-        finger.delegate = self
-        addGestureRecognizer(finger)
+        let direct: [NSNumber] = [UITouch.TouchType.direct.rawValue as NSNumber, UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+
+        // Drag a selection handle (or a track, in Time Shift mode). Only begins on a handle/track,
+        // otherwise the scroll view takes the touch.
+        handlePan = UIPanGestureRecognizer(target: self, action: #selector(fingerPan(_:)))
+        handlePan.maximumNumberOfTouches = 1
+        handlePan.allowedTouchTypes = direct
+        handlePan.delegate = self
+        scroller.addGestureRecognizer(handlePan)
+        scroller.panGestureRecognizer.require(toFail: handlePan)
+
+        // Touch and hold, then drag, to select — like selecting text.
+        longPress = UILongPressGestureRecognizer(target: self, action: #selector(longPressSelect(_:)))
+        longPress.minimumPressDuration = 0.28
+        longPress.allowableMovement = 12
+        longPress.allowedTouchTypes = direct
+        longPress.delegate = self
+        scroller.addGestureRecognizer(longPress)
+
+        // Mouse/trackpad click-drag selects directly (desktop-style).
+        let pointerDrag = UIPanGestureRecognizer(target: self, action: #selector(pointerSelect(_:)))
+        pointerDrag.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+        pointerDrag.allowedScrollTypesMask = []
+        pointerDrag.delegate = self
+        scroller.addGestureRecognizer(pointerDrag)
+        scroller.panGestureRecognizer.require(toFail: pointerDrag)
 
         let pencil = UIPanGestureRecognizer(target: self, action: #selector(pencilPan(_:)))
         pencil.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
         pencil.cancelsTouchesInView = false
         pencil.delegate = self
-        addGestureRecognizer(pencil)
-
-        let two = UIPanGestureRecognizer(target: self, action: #selector(twoFingerPan(_:)))
-        two.minimumNumberOfTouches = 2
-        two.allowedScrollTypesMask = .all
-        two.delegate = self
-        addGestureRecognizer(two)
+        scroller.addGestureRecognizer(pencil)
 
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
         pinch.delegate = self
-        addGestureRecognizer(pinch)
+        scroller.addGestureRecognizer(pinch)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
-        tap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber, UITouch.TouchType.indirectPointer.rawValue as NSNumber,
-                                 UITouch.TouchType.pencil.rawValue as NSNumber]
-        addGestureRecognizer(tap)
+        tap.allowedTouchTypes = direct + [UITouch.TouchType.pencil.rawValue as NSNumber]
+        scroller.addGestureRecognizer(tap)
 
         let dbl = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
         dbl.numberOfTapsRequired = 2
-        addGestureRecognizer(dbl)
+        dbl.allowedTouchTypes = direct
+        scroller.addGestureRecognizer(dbl)
+        tap.require(toFail: dbl)
 
-        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hover(_:)))
-        addGestureRecognizer(hover)
+        // Creative-app conventions: two-finger tap undoes, three-finger tap redoes.
+        let undoTap = UITapGestureRecognizer(target: self, action: #selector(undoTap))
+        undoTap.numberOfTouchesRequired = 2
+        undoTap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+        scroller.addGestureRecognizer(undoTap)
+        let redoTap = UITapGestureRecognizer(target: self, action: #selector(redoTap))
+        redoTap.numberOfTouchesRequired = 3
+        redoTap.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+        scroller.addGestureRecognizer(redoTap)
+
+        scroller.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover(_:))))
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        (g is UIPinchGestureRecognizer && other is UIPanGestureRecognizer) || (other is UIPinchGestureRecognizer && g is UIPanGestureRecognizer)
+        if g is UIPinchGestureRecognizer || other is UIPinchGestureRecognizer {
+            // Pinch and scroll pan together feel natural (zoom while drifting), but never with selection.
+            return other === scroller.panGestureRecognizer || g === scroller.panGestureRecognizer
+        }
+        return false
+    }
+
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard g === handlePan else { return super.gestureRecognizerShouldBegin(g) }
+        let p = g.location(in: self)
+        guard let lane = lane(at: p.y) else { return false }
+        if model.fingerMode == .shift { return lane.track.kind == .audio }
+        return handleHit(at: p, lane: lane) != nil
+    }
+
+    /// Which selection edge (if any) a touch at `p` grabs. Generous hit area, like text handles.
+    private func handleHit(at p: CGPoint, lane: Lane) -> Double? {
+        guard model.hasRange, model.selectedTracks.contains(lane.track.id) else { return nil }
+        let x0 = model.x(for: model.selStart), x1 = model.x(for: model.selEnd)
+        if abs(p.x - x0) < 24 && abs(p.x - x0) <= abs(p.x - x1) { return model.selEnd }
+        if abs(p.x - x1) < 24 { return model.selStart }
+        return nil
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { trackForce(touches); super.touchesBegan(touches, with: event) }
@@ -447,19 +582,30 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         }
     }
 
+    @objc private func undoTap() { model.undo(); UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    @objc private func redoTap() { model.redo(); UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+
     @objc private func tap(_ g: UITapGestureRecognizer) {
         let p = g.location(in: self)
         guard let lane = lane(at: p.y) else { return }
-        let t = model.time(for: p.x)
         if lane.track.kind == .label, let l = label(at: p, in: lane) {
             model.selStart = l.start; model.selEnd = l.end
             model.selectedTracks = Set(model.document.tracks.map(\.id))
+            haptic.selectionChanged()
+            showEditMenu(at: p)
             return
         }
+        // Tapping inside the current selection brings up the edit menu, like text on iOS.
+        let t = model.time(for: p.x)
+        if model.hasRange, model.selectedTracks.contains(lane.track.id), t >= model.selStart, t <= model.selEnd {
+            showEditMenu(at: p)
+            return
+        }
+        hideEditMenu()
         model.setCursor(t)
         model.selectTrackOnly(lane.track.id)
         if model.isPlaying { model.play(from: model.selStart) }
-        UISelectionFeedbackGenerator().selectionChanged()
+        haptic.selectionChanged()
     }
 
     @objc private func doubleTap(_ g: UITapGestureRecognizer) {
@@ -471,6 +617,8 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         model.selectTrackOnly(lane.track.id)
         model.selStart = lane.track.offset
         model.selEnd = lane.track.end(rate: model.rate)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        showEditMenu(at: p)
     }
 
     private func label(at p: CGPoint, in lane: Lane) -> StudioLabel? {
@@ -481,62 +629,103 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         }
     }
 
-    @objc private func fingerPan(_ g: UIPanGestureRecognizer) {
-        handleSelectDrag(g, shiftAllowed: true)
-    }
-
-    private func handleSelectDrag(_ g: UIPanGestureRecognizer, shiftAllowed: Bool) {
+    @objc private func longPressSelect(_ g: UILongPressGestureRecognizer) {
         let p = g.location(in: self)
-        let t = model.snapped(model.time(for: p.x))
         switch g.state {
         case .began:
-            let start = g.location(in: self).applying(.init(translationX: -g.translation(in: self).x, y: -g.translation(in: self).y))
+            guard let lane = lane(at: p.y) else { return }
+            let t = model.snapped(model.time(for: p.x))
+            drag = .select(anchor: t, lane: lane.index)
+            model.selStart = t; model.selEnd = t
+            model.selectedTracks = [lane.track.id]
+            hideEditMenu()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case .changed:
+            updateSelectionDrag(to: p)
+        case .ended:
+            drag = nil
+            if model.hasRange { showEditMenu(at: p) }
+        default:
+            drag = nil
+        }
+    }
+
+    @objc private func pointerSelect(_ g: UIPanGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began:
+            let start = CGPoint(x: p.x - g.translation(in: self).x, y: p.y - g.translation(in: self).y)
             guard let lane = lane(at: start.y) else { return }
-            if shiftAllowed && model.fingerMode == .shift && lane.track.kind == .audio {
+            if let fixed = handleHit(at: start, lane: lane) { drag = .adjust(fixed: fixed, lane: lane.index); return }
+            let t = model.snapped(model.time(for: start.x))
+            drag = .select(anchor: t, lane: lane.index)
+            model.selStart = t; model.selEnd = t
+            model.selectedTracks = [lane.track.id]
+        case .changed: updateSelectionDrag(to: p)
+        default: drag = nil
+        }
+    }
+
+    @objc private func fingerPan(_ g: UIPanGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began:
+            let start = CGPoint(x: p.x - g.translation(in: self).x, y: p.y - g.translation(in: self).y)
+            guard let lane = lane(at: start.y) else { return }
+            hideEditMenu()
+            if model.fingerMode == .shift && lane.track.kind == .audio {
                 drag = .shift(id: lane.track.id, start: model.time(for: start.x), original: lane.track.offset)
                 model.selectTrackOnly(lane.track.id)
-                return
-            }
-            let ts = model.snapped(model.time(for: start.x))
-            let nearStart = abs(model.x(for: model.selStart) - start.x) < 18
-            let nearEnd = abs(model.x(for: model.selEnd) - start.x) < 18
-            if model.hasRange && model.selectedTracks.contains(lane.track.id) && (nearStart || nearEnd) {
-                drag = .adjust(fixed: nearStart ? model.selEnd : model.selStart, lane: lane.index)
-            } else {
-                drag = .select(anchor: ts, lane: lane.index)
-                model.selStart = ts; model.selEnd = ts
-                model.selectedTracks = [lane.track.id]
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } else if let fixed = handleHit(at: start, lane: lane) {
+                drag = .adjust(fixed: fixed, lane: lane.index)
+                haptic.selectionChanged()
             }
         case .changed:
-            switch drag {
-            case .select(let anchor, let li), .adjust(let anchor, let li):
-                model.selStart = min(anchor, t); model.selEnd = max(anchor, t)
-                if let cur = lane(at: p.y) {
-                    let lo = min(li, cur.index), hi = max(li, cur.index)
-                    model.selectedTracks = Set(model.document.tracks[lo...hi].map(\.id))
-                }
-                autoScrollIfNeeded(p.x)
-            case .shift(let id, let start, let original):
+            if case .shift(let id, let start, let original) = drag {
                 model.shiftTrack(id, to: original + (model.time(for: p.x) - start), commit: false, original: original)
-            default: break
+                autoScrollIfNeeded(p.x)
+            } else {
+                updateSelectionDrag(to: p)
             }
         case .ended, .cancelled:
             if case .shift(let id, let start, let original) = drag {
                 model.shiftTrack(id, to: original + (model.time(for: p.x) - start), commit: true, original: original)
+            } else if model.hasRange {
+                showEditMenu(at: p)
             }
             drag = nil
         default: break
         }
     }
 
-    private func autoScrollIfNeeded(_ x: CGFloat) {
-        if x > bounds.width - 30 { model.scrollX += 8 / model.pxPerSec * 4 }
-        if x < 30 { model.scrollX = max(0, model.scrollX - 8 / model.pxPerSec * 4) }
+    private func updateSelectionDrag(to p: CGPoint) {
+        let t = model.snapped(model.time(for: p.x))
+        switch drag {
+        case .select(let anchor, let li), .adjust(let anchor, let li):
+            let oldEnd = model.selEnd, oldStart = model.selStart
+            model.selStart = min(anchor, t); model.selEnd = max(anchor, t)
+            if model.snapToBeats && (oldEnd != model.selEnd || oldStart != model.selStart) { haptic.selectionChanged() }
+            if let cur = lane(at: p.y) {
+                let lo = min(li, cur.index), hi = max(li, cur.index)
+                model.selectedTracks = Set(model.document.tracks[lo...hi].map(\.id))
+            }
+            autoScrollIfNeeded(p.x)
+        default: break
+        }
     }
+
+    private func autoScrollIfNeeded(_ x: CGFloat) {
+        let step = 8 / model.pxPerSec * 4
+        if x > bounds.width - 30 { model.scrollX += step }
+        if x < 30 { model.scrollX = max(0, model.scrollX - step) }
+    }
+
+    // MARK: Apple Pencil
 
     @objc private func pencilPan(_ g: UIPanGestureRecognizer) {
         switch model.pencilMode {
-        case .select: handleSelectDrag(g, shiftAllowed: false); return
+        case .select: pencilSelect(g); return
         case .draw: handleDraw(g); return
         case .scrub: break
         }
@@ -544,6 +733,7 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         let t = model.time(for: p.x)
         switch g.state {
         case .began:
+            hideEditMenu()
             if model.isPlaying { model.engine.stop(); model.isPlaying = false }
             model.syncEngine()
             model.engine.beginScrub(at: t)
@@ -564,6 +754,24 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
             drag = nil
             updatePlayhead()
         default: break
+        }
+    }
+
+    private func pencilSelect(_ g: UIPanGestureRecognizer) {
+        let p = g.location(in: self)
+        switch g.state {
+        case .began:
+            let start = CGPoint(x: p.x - g.translation(in: self).x, y: p.y - g.translation(in: self).y)
+            guard let lane = lane(at: start.y) else { return }
+            hideEditMenu()
+            if let fixed = handleHit(at: start, lane: lane) { drag = .adjust(fixed: fixed, lane: lane.index); return }
+            let t = model.snapped(model.time(for: start.x))
+            drag = .select(anchor: t, lane: lane.index)
+            model.selStart = t; model.selEnd = t
+            model.selectedTracks = [lane.track.id]
+        case .changed: updateSelectionDrag(to: p)
+        case .ended: drag = nil; if model.hasRange { showEditMenu(at: p) }
+        default: drag = nil
         }
     }
 
@@ -599,18 +807,42 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         }
     }
 
-    @objc private func twoFingerPan(_ g: UIPanGestureRecognizer) {
-        let d = g.translation(in: self)
-        g.setTranslation(.zero, in: self)
-        model.scrollX = max(0, model.scrollX - Double(d.x) / model.pxPerSec)
-        let maxY = max(0, contentHeight - bounds.height + 40)
-        model.scrollY = min(maxY, max(0, model.scrollY - d.y))
-    }
+    // MARK: Pinch: sideways zooms time, up-down resizes tracks (like Logic Pro for iPad)
 
     @objc private func pinch(_ g: UIPinchGestureRecognizer) {
-        guard g.numberOfTouches >= 2 || g.state == .changed else { return }
-        model.zoom(by: Double(g.scale), around: g.location(in: self).x)
-        g.scale = 1
+        switch g.state {
+        case .began:
+            isPinching = true
+            hideEditMenu()
+            if g.numberOfTouches >= 2 {
+                let a = g.location(ofTouch: 0, in: self), b = g.location(ofTouch: 1, in: self)
+                pinchAxisVertical = abs(a.y - b.y) > abs(a.x - b.x) * 1.4
+            } else {
+                pinchAxisVertical = false
+            }
+            pinchStartHeights = Dictionary(uniqueKeysWithValues: model.document.tracks.map { ($0.id, $0.height) })
+            g.scale = 1
+        case .changed:
+            if pinchAxisVertical {
+                let s = g.scale
+                for (id, h0) in pinchStartHeights {
+                    model.updateTrackLive(id) { $0.height = max(56, min(640, h0 * s)) }
+                }
+            } else {
+                model.zoom(by: Double(g.scale), around: g.location(in: self).x)
+                g.scale = 1
+                syncingScroll = true
+                scroller.contentSize = CGSize(width: max(bounds.width, contentWidth), height: scroller.contentSize.height)
+                scroller.contentOffset.x = CGFloat(model.scrollX * model.pxPerSec)
+                syncingScroll = false
+            }
+            setNeedsDisplay()
+        default:
+            if pinchAxisVertical { model.commitLive("Resize Tracks") }
+            isPinching = false
+            syncScrollView()
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        }
     }
 
     @objc private func hover(_ g: UIHoverGestureRecognizer) {
@@ -620,40 +852,93 @@ final class TimelineCanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInt
         }
     }
 
-    // MARK: Pencil double-tap / squeeze → play/pause
+    // MARK: Pencil double-tap / squeeze
 
-    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) { model.togglePlay() }
+    private var previousPencilMode: PencilMode = .select
 
-    @available(iOS 17.5, *)
-    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) { model.togglePlay() }
-
-    @available(iOS 17.5, *)
-    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-        if squeeze.phase == .ended { model.togglePlay() }
+    /// Honours the user's system setting: "Ignore" does nothing, "Switch to previous tool" toggles
+    /// Pencil modes, anything else plays/pauses (the most useful single action in an audio editor).
+    private func handlePencilTap(at location: CGPoint?) {
+        switch UIPencilInteraction.preferredTapAction {
+        case .ignore: return
+        case .switchPrevious:
+            let cur = model.pencilMode
+            model.pencilMode = previousPencilMode
+            previousPencilMode = cur
+            model.infoMessage = "Apple Pencil: \(model.pencilMode.rawValue)"
+        case .showColorPalette, .showInkAttributes:
+            showToolPalette(at: location ?? CGPoint(x: bounds.midX, y: bounds.midY))
+        default:
+            model.togglePlay()
+        }
     }
 
-    // MARK: Context menu
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) { handlePencilTap(at: nil) }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        handlePencilTap(at: tap.hoverPose?.location)
+    }
+
+    /// Pencil Pro squeeze shows the tool palette where the Pencil is hovering, like Apple's apps.
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended, UIPencilInteraction.preferredSqueezeAction != .ignore else { return }
+        showToolPalette(at: squeeze.hoverPose?.location ?? CGPoint(x: bounds.midX, y: bounds.midY))
+    }
+
+    private var paletteMode = false
+
+    private func showToolPalette(at p: CGPoint) {
+        paletteMode = true
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: "palette", sourcePoint: p))
+    }
+
+    // MARK: Edit menu (appears when you lift your finger, like text selection)
+
+    private func showEditMenu(at p: CGPoint) {
+        paletteMode = false
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: "edit", sourcePoint: p))
+    }
+
+    private func hideEditMenu() { editMenu?.dismissMenu() }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
         let m = model
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-            UIMenu(children: [
-                UIAction(title: "Cut", image: UIImage(systemName: "scissors"), attributes: m.hasRange ? [] : .disabled) { _ in m.cut() },
-                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc"), attributes: m.hasRange ? [] : .disabled) { _ in m.copy() },
-                UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard"), attributes: m.clipboard.isEmpty ? .disabled : []) { _ in m.paste() },
-                UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: m.hasRange ? .destructive : [.disabled]) { _ in m.deleteSelection() },
-                UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Trim to Selection", image: UIImage(systemName: "crop")) { _ in m.trimToSelection() },
-                    UIAction(title: "Silence", image: UIImage(systemName: "speaker.slash")) { _ in m.silenceSelection() },
-                    UIAction(title: "Split New", image: UIImage(systemName: "square.split.1x2")) { _ in m.splitNew() },
-                    UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in m.duplicate() },
-                ]),
-                UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Add Label", image: UIImage(systemName: "tag")) { _ in m.addLabel() },
-                    UIAction(title: "Zoom to Selection", image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass")) { _ in m.zoomToSelection() },
-                ]),
-            ])
+        if paletteMode {
+            return UIMenu(children: [
+                UIAction(title: m.isPlaying ? "Pause" : "Play", image: UIImage(systemName: m.isPlaying ? "pause.fill" : "play.fill")) { _ in m.togglePlay() },
+            ] + PencilMode.allCases.map { mode in
+                UIAction(title: mode.rawValue, image: UIImage(systemName: mode.symbol), state: m.pencilMode == mode ? .on : .off) { [weak self] _ in
+                    self?.previousPencilMode = m.pencilMode
+                    m.pencilMode = mode
+                }
+            })
         }
+        var items: [UIMenuElement] = []
+        if m.hasRange {
+            items += [
+                UIAction(title: "Cut", image: UIImage(systemName: "scissors")) { _ in m.cut() },
+                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in m.copy() },
+            ]
+        }
+        if !m.clipboard.isEmpty {
+            items.append(UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard")) { _ in m.paste() })
+        }
+        if m.hasRange {
+            items += [
+                UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in m.deleteSelection() },
+                UIAction(title: "Play", image: UIImage(systemName: "play.fill")) { _ in m.play() },
+                UIAction(title: "Trim", image: UIImage(systemName: "crop")) { _ in m.trimToSelection() },
+                UIAction(title: "Silence", image: UIImage(systemName: "speaker.slash")) { _ in m.silenceSelection() },
+                UIAction(title: "Split New", image: UIImage(systemName: "square.split.1x2")) { _ in m.splitNew() },
+                UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in m.duplicate() },
+                UIAction(title: "Label", image: UIImage(systemName: "tag")) { _ in m.addLabel() },
+                UIAction(title: "Zoom to Selection", image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass")) { _ in m.zoomToSelection() },
+            ]
+        }
+        return items.isEmpty ? nil : UIMenu(children: items)
     }
 }
 

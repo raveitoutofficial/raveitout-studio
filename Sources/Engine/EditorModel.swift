@@ -63,6 +63,8 @@ final class EditorModel: ObservableObject {
     @Published var pxPerSec: Double = 60
     @Published var scrollY: CGFloat = 0
     @Published var viewWidth: CGFloat = 800
+    /// Set by the track-header column to fling the timeline vertically with momentum.
+    @Published var flingY: CGFloat?
 
     // Tools
     @Published var pencilMode: PencilMode = .scrub
